@@ -1,0 +1,119 @@
+/*
+ * Elgato Wave:3 (0fd9:0070) -- UAC1, full speed.
+ *
+ * The device presents one playback stream (iface 1 alt 1, 2ch S24_3LE,
+ * EP 0x01 OUT async + EP 0x81 IN explicit feedback) and one capture stream
+ * (iface 2 alt 1, 1ch S24_3LE, EP 0x82 IN async).  Both AS endpoints carry a
+ * UAC1 endpoint sampling frequency control and both advertise 48000 and
+ * 96000, but the two converters are driven from a single clock domain.
+ *
+ * UAC1 has no Clock Source unit, so snd_usb_clock_find_source() finds nothing,
+ * no snd_usb_clock_ref is instantiated for either format, and hw_rule_rate()
+ * therefore never constrains the second substream to the rate the first one is
+ * already running at.  A userspace stack that opens capture at 48 kHz while
+ * playback is live at 96 kHz (or the reverse) makes the firmware re-lock the
+ * shared clock underneath a running endpoint.  It stops responding to control
+ * transfers, the subsequent usb_set_interface() runs out the full
+ * USB_CTRL_SET_TIMEOUT and fails with -ETIMEDOUT, and because that happens
+ * with chip->mutex held every further operation on the card blocks in
+ * uninterruptible sleep.
+ *
+ * Replace the descriptor-derived formats with fixed endpoints exposing a
+ * single rate in both directions.  With one rate advertised on both
+ * interfaces the conflicting request cannot be issued at all, so capture
+ * setup can no longer disturb a live playback endpoint.
+ *
+ * Note both WAVE3_RATE and WAVE3_RATE_BIT must be changed together if you
+ * want to run the device at 96 kHz instead.
+ *
+ * Note .chmap is deliberately left NULL. audioformat_free() calls
+ * kfree(fp->chmap), and create_fixed_stream_quirk() only kmemdups the
+ * audioformat struct and rate_table -- pointing chmap at a static compound
+ * literal would hand a non-heap pointer to kfree(). No entry in the table
+ * sets it, for this reason. The cost is that /proc's "Channel map:" line
+ * disappears and userspace falls back to positional defaults.
+ */
+#define WAVE3_RATE	48000
+#define WAVE3_RATE_BIT	SNDRV_PCM_RATE_48000
+{
+	USB_DEVICE(0x0fd9, 0x0070),
+	.driver_info = (unsigned long) &(const struct snd_usb_audio_quirk) {
+		.vendor_name = "Elgato Systems",
+		.product_name = "Elgato Wave:3",
+		.ifnum = QUIRK_ANY_INTERFACE,
+		.type = QUIRK_COMPOSITE,
+		.data = (const struct snd_usb_audio_quirk[]) {
+			{
+				/* iface 0: AudioControl.  Keep the standard
+				 * mixer so the mute/volume feature units on
+				 * unit 5 (headphone) and unit 6 (mic) still
+				 * get controls.
+				 */
+				.ifnum = 0,
+				.type = QUIRK_AUDIO_STANDARD_MIXER,
+			},
+			{
+				/* iface 1 alt 1: playback */
+				.ifnum = 1,
+				.type = QUIRK_AUDIO_FIXED_ENDPOINT,
+				.data = &(const struct audioformat) {
+					.formats = SNDRV_PCM_FMTBIT_S24_3LE,
+					.fmt_bits = 24,
+					.channels = 2,
+					.iface = 1,
+					.altsetting = 1,
+					.altset_idx = 1,
+					.endpoint = 0x01,
+					.ep_attr = USB_ENDPOINT_XFER_ISOC |
+						   USB_ENDPOINT_SYNC_ASYNC,
+					.attributes = UAC_EP_CS_ATTR_SAMPLE_RATE,
+					.rates = WAVE3_RATE_BIT,
+					.rate_min = WAVE3_RATE,
+					.rate_max = WAVE3_RATE,
+					.nr_rates = 1,
+					.rate_table = (unsigned int[]) {
+						WAVE3_RATE
+					},
+					/* EP 0x81 is a real asynchronous
+					 * feedback endpoint (bmAttributes 0x11,
+					 * bRefresh 5), not implicit feedback.
+					 */
+					.sync_ep = 0x81,
+					.sync_iface = 1,
+					.sync_altsetting = 1,
+					.sync_ep_idx = 1,
+					.implicit_fb = 0,
+				}
+			},
+			{
+				/* iface 2 alt 1: capture, mono in hardware */
+				.ifnum = 2,
+				.type = QUIRK_AUDIO_FIXED_ENDPOINT,
+				.data = &(const struct audioformat) {
+					.formats = SNDRV_PCM_FMTBIT_S24_3LE,
+					.fmt_bits = 24,
+					.channels = 1,
+					.iface = 2,
+					.altsetting = 1,
+					.altset_idx = 1,
+					.endpoint = 0x82,
+					.ep_attr = USB_ENDPOINT_XFER_ISOC |
+						   USB_ENDPOINT_SYNC_ASYNC,
+					.attributes = UAC_EP_CS_ATTR_SAMPLE_RATE,
+					.rates = WAVE3_RATE_BIT,
+					.rate_min = WAVE3_RATE,
+					.rate_max = WAVE3_RATE,
+					.nr_rates = 1,
+					.rate_table = (unsigned int[]) {
+						WAVE3_RATE
+					},
+				}
+			},
+			{
+				.ifnum = -1
+			}
+		}
+	}
+},
+#undef WAVE3_RATE
+#undef WAVE3_RATE_BIT

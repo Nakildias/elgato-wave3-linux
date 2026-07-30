@@ -1,0 +1,22 @@
+--- a/sound/usb/endpoint.c
++++ b/sound/usb/endpoint.c
+@@ -822,7 +822,18 @@
+ 		if (!ep->iface_ref)
+ 			return NULL;
+ 
+-		if (fp->protocol != UAC_VERSION_1) {
++		/*
++		 * UAC1 has no Clock Source unit, so snd_usb_clock_find_source()
++		 * cannot tell which endpoints share a clock domain and no
++		 * clock_ref is instantiated -- update_clock_ref_rate() and
++		 * hw_rule_rate() then never constrain a second substream to
++		 * the rate a first one is already running at.  A quirks-table
++		 * entry may declare a synthetic non-zero audioformat::clock on
++		 * the UAC1 formats that do share one physical clock to opt
++		 * into that arbitration.  Parsed UAC1 formats always leave
++		 * fp->clock at 0, so this is inert for every other device.
++		 */
++		if (fp->protocol != UAC_VERSION_1 || fp->clock) {
+ 			ep->clock_ref = clock_ref_find(chip, fp->clock);
+ 			if (!ep->clock_ref)
+ 				return NULL;

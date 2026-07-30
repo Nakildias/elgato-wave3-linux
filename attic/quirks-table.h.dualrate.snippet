@@ -1,0 +1,108 @@
+/*
+ * Elgato Wave:3 (0fd9:0070) -- UAC1, full speed. DUAL-RATE VARIANT.
+ *
+ * Use this instead of quirks-table.h.snippet only together with
+ * optional-uac1-shared-clock.patch. It keeps 48 kHz and 96 kHz selectable
+ * and instead ties the two streams together through the driver's existing
+ * clock arbitration.
+ *
+ * The synthetic clock ID below is what opts in. Both formats declare the
+ * same non-zero value, so with the endpoint.c change one shared
+ * snd_usb_clock_ref covers playback and capture. From then on:
+ *
+ *   - hw_rule_rate() calls snd_usb_endpoint_get_clock_rate() and reports
+ *     only the already-running rate to the second substream to open, so
+ *     PipeWire is told 48 kHz rather than discovering it the hard way;
+ *   - update_clock_ref_rate() sees clock->locked while a stream runs and
+ *     returns the established rate instead of reprogramming the endpoint;
+ *   - init_sample_rate() clears clock->need_setup after the first
+ *     programming, so the second stream issues no SET_CUR at all.
+ *
+ * The value is arbitrary; it only has to be non-zero and identical across
+ * the formats that share the clock. 0xff cannot collide with a real UAC2
+ * bClockID here because this device has no clock entities at all.
+ *
+ * Note .chmap is deliberately left NULL. audioformat_free() calls
+ * kfree(fp->chmap), and create_fixed_stream_quirk() only kmemdups the
+ * audioformat struct and rate_table -- pointing chmap at a static compound
+ * literal would hand a non-heap pointer to kfree(). No entry in the table
+ * sets it, for this reason. The cost is that /proc's "Channel map:" line
+ * disappears and userspace falls back to positional defaults.
+ */
+#define WAVE3_CLOCK_ID	0xff
+{
+	USB_DEVICE(0x0fd9, 0x0070),
+	.driver_info = (unsigned long) &(const struct snd_usb_audio_quirk) {
+		.vendor_name = "Elgato Systems",
+		.product_name = "Elgato Wave:3",
+		.ifnum = QUIRK_ANY_INTERFACE,
+		.type = QUIRK_COMPOSITE,
+		.data = (const struct snd_usb_audio_quirk[]) {
+			{
+				.ifnum = 0,
+				.type = QUIRK_AUDIO_STANDARD_MIXER,
+			},
+			{
+				/* iface 1 alt 1: playback */
+				.ifnum = 1,
+				.type = QUIRK_AUDIO_FIXED_ENDPOINT,
+				.data = &(const struct audioformat) {
+					.formats = SNDRV_PCM_FMTBIT_S24_3LE,
+					.fmt_bits = 24,
+					.channels = 2,
+					.iface = 1,
+					.altsetting = 1,
+					.altset_idx = 1,
+					.endpoint = 0x01,
+					.ep_attr = USB_ENDPOINT_XFER_ISOC |
+						   USB_ENDPOINT_SYNC_ASYNC,
+					.attributes = UAC_EP_CS_ATTR_SAMPLE_RATE,
+					.clock = WAVE3_CLOCK_ID,
+					.rates = SNDRV_PCM_RATE_48000 |
+						 SNDRV_PCM_RATE_96000,
+					.rate_min = 48000,
+					.rate_max = 96000,
+					.nr_rates = 2,
+					.rate_table = (unsigned int[]) {
+						48000, 96000
+					},
+					.sync_ep = 0x81,
+					.sync_iface = 1,
+					.sync_altsetting = 1,
+					.sync_ep_idx = 1,
+					.implicit_fb = 0,
+				}
+			},
+			{
+				/* iface 2 alt 1: capture, mono in hardware */
+				.ifnum = 2,
+				.type = QUIRK_AUDIO_FIXED_ENDPOINT,
+				.data = &(const struct audioformat) {
+					.formats = SNDRV_PCM_FMTBIT_S24_3LE,
+					.fmt_bits = 24,
+					.channels = 1,
+					.iface = 2,
+					.altsetting = 1,
+					.altset_idx = 1,
+					.endpoint = 0x82,
+					.ep_attr = USB_ENDPOINT_XFER_ISOC |
+						   USB_ENDPOINT_SYNC_ASYNC,
+					.attributes = UAC_EP_CS_ATTR_SAMPLE_RATE,
+					.clock = WAVE3_CLOCK_ID,
+					.rates = SNDRV_PCM_RATE_48000 |
+						 SNDRV_PCM_RATE_96000,
+					.rate_min = 48000,
+					.rate_max = 96000,
+					.nr_rates = 2,
+					.rate_table = (unsigned int[]) {
+						48000, 96000
+					},
+				}
+			},
+			{
+				.ifnum = -1
+			}
+		}
+	}
+},
+#undef WAVE3_CLOCK_ID

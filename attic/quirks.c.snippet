@@ -1,0 +1,20 @@
+	/* Elgato Wave:3 -- see the quirks-table.h entry for the full analysis.
+	 *
+	 * Deliberately NOT QUIRK_FLAG_FIXED_RATE. Sample rate setup on UAC1 is
+	 * per endpoint and snd_usb_endpoint_prepare() re-issues it at each EP
+	 * configuration; FIXED_RATE makes init_sample_rate() skip that, and the
+	 * only remaining SET_CUR is the one create_fixed_stream_quirk() sends
+	 * straight after usb_set_interface(iface, 0) -- where this device's AS
+	 * interfaces have bNumEndpoints 0, so it never reaches the endpoint.
+	 * The device then streams at an unprogrammed rate and capture fails
+	 * with -EIO. The single-rate audioformat is what prevents the lockup;
+	 * the rate still has to be programmed normally.
+	 *
+	 * GET_SAMPLE_RATE drops the readback the firmware answers unreliably,
+	 * the two delays give its control endpoint room between class requests
+	 * and interface changes, and autosuspend is disabled because the resume
+	 * path re-runs the same interface setup that trips the timeout.
+	 */
+	DEVICE_FLG(0x0fd9, 0x0070, /* Elgato Wave:3 */
+		   QUIRK_FLAG_GET_SAMPLE_RATE | QUIRK_FLAG_CTL_MSG_DELAY_1M |
+		   QUIRK_FLAG_IFACE_DELAY | QUIRK_FLAG_DISABLE_AUTOSUSPEND),
