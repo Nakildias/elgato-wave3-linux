@@ -1,9 +1,7 @@
-# Elgato Wave:3 (0fd9:0070) — Linux fixes
-
-<https://github.com/Nakildias/elgato-wave3-linux>
+# Elgato Wave:3 (0fd9:0070) Linux fixes
 
 ```sh
-git clone https://github.com/Nakildias/elgato-wave3-linux && cd elgato-wave3-linux && sudo ./install.sh
+git clone https://github.com/Nakildias/elgato-wave3-linux && cd elgato-wave3-linux && sudo bash ./install.sh
 ```
 
 Three separate problems with the Elgato Wave:3 on Linux, and the fix for each:
@@ -18,7 +16,7 @@ Only the first is a kernel bug. The other two are device and configuration
 behaviour that no kernel patch can fix.
 
 Everything here was verified against the real `sound/usb` tree and against the
-device on the wire with `usbmon` — not from memory.
+device on the wire with `usbmon` not from memory.
 
 ---
 
@@ -28,17 +26,17 @@ device on the wire with `usbmon` — not from memory.
 Supported: **Arch Linux**, **Fedora**, **Debian/Ubuntu**.
 Not supported: atomic / image-based distros (Silverblue, Kinoite, Bazzite,
 SteamOS, openSUSE MicroOS). The installer detects those and refuses rather
-than half-working — DKMS there needs `rpm-ostree` layering or a systemd
+than half-working DKMS there needs `rpm-ostree` layering or a systemd
 sysext. The two userspace config files still work on those systems if you copy
 them in by hand.
 
 ### One line
 
 ```sh
-git clone https://github.com/Nakildias/elgato-wave3-linux && cd elgato-wave3-linux && sudo ./install.sh
+git clone https://github.com/Nakildias/elgato-wave3-linux && cd elgato-wave3-linux && sudo bash ./install.sh
 ```
 
-Run it from your normal user account with `sudo` — not as root directly, since
+Run it from your normal user account with `sudo` not as root directly, since
 it installs config into *your* home directory.
 
 The installer pulls its own build dependencies:
@@ -60,7 +58,7 @@ break an Arch system. If a package is not found, the script tells you to run
 Kernel headers only match the kernel you are actually *running*. If your
 distro just installed headers for a newer kernel than the one booted, the
 module cannot be built yet. The installer detects this, tells you, and still
-applies the microphone and stutter fixes — those need no kernel build. Reboot
+applies the microphone and stutter fixes those need no kernel build. Reboot
 and re-run to get the lockup fix too.
 
 ### What gets installed
@@ -77,21 +75,6 @@ still installed, because they are what fix the audible day-to-day problems.
 The installer verifies at the end: patched module loaded, capture stream held
 open, and a real 8-second recording with a non-zero peak.
 
-## Cleaning the working tree
-
-`src/` (staged kernel sources plus build output) and `.build/` (a ~150 MB
-cached kernel tarball) are generated and both are in `.gitignore`, so neither
-reaches GitHub. To reclaim the disk:
-
-```sh
-./scripts/clean.sh          # remove src/            (regenerated on next install)
-./scripts/clean.sh --all    # also drop the tarball  (costs a re-download later)
-```
-
-Neither is needed at runtime — an installed module lives in `/var/lib/dkms`
-and `/usr/src`, so cleaning never uninstalls anything. The script refuses to
-run outside this tree and prints the DKMS status afterwards to make that clear.
-
 ## Uninstall
 
 
@@ -105,25 +88,8 @@ and prints a health check.
 It **will not** leave you without a USB audio driver: it checks that a stock
 `snd-usb-audio` actually exists before unloading the patched one, and if none
 is found it removes only the config and says so. Build dependencies
-(`dkms`, headers, `gcc`) are deliberately left installed — other modules on
+(`dkms`, headers, `gcc`) are deliberately left installed other modules on
 the system may need them.
-
-### Moving to another machine
-
-The config parts port cleanly. Two things that may not:
-
-- **Kernel version.** `scripts/apply-wave3.py` uses exact-match anchors, so on
-  a kernel where `sound/usb` has drifted it fails *loudly* rather than
-  producing a bad patch, and the installer falls back to userspace-only. The
-  patch is four small hunks, so reworking anchors is quick. Heavily-patched
-  distro kernels are likelier to need this than Arch — `prepare-src.sh` pulls
-  pristine sources from kernel.org and assumes `sound/usb` is unmodified.
-- **The quantum value.** `4096` was measured on one machine. If Pro Audio still
-  stutters elsewhere, re-measure rather than assume — see Verify below.
-
-If the microphone is silent on a fresh machine, the device may be wedged from
-an earlier `-110`: **unplug it for 30 s**. Neither a reboot nor a USB reset
-clears it.
 
 ## Verify
 
@@ -149,7 +115,7 @@ whole test.
 # How it works
 
 Everything below was verified against the real `sound/usb` tree and
-against the device on the wire with `usbmon` — not from memory.
+against the device on the wire with `usbmon` not from memory.
 
 ## The bug
 
@@ -165,13 +131,13 @@ iface 2 alt 1   capture   1ch S24_3LE  EP 0x82 IN  async
 
 Both AS endpoints carry their own UAC1 sampling-frequency control and both
 advertise `{48000, 96000}`. But UAC1 has no Clock Source unit, so the driver
-cannot know the two are linked — and its entire cross-endpoint rate
+cannot know the two are linked and its entire cross-endpoint rate
 arbitration is gated on exactly that:
 
-- `clock.c` — `snd_usb_clock_find_source()` returns `-EINVAL` for `UAC_VERSION_1`.
-- `stream.c` — `int clock = 0;` is only ever assigned from `bCSourceID`, a
+- `clock.c` `snd_usb_clock_find_source()` returns `-EINVAL` for `UAC_VERSION_1`.
+- `stream.c` `int clock = 0;` is only ever assigned from `bCSourceID`, a
   UAC2/3 terminal field. **Every UAC1 format ends up with `fp->clock == 0`.**
-- `endpoint.c` — the decisive line:
+- `endpoint.c` the decisive line:
 
   ```c
   if (fp->protocol != UAC_VERSION_1) {
@@ -184,7 +150,7 @@ With `clock_ref` NULL, both guards are dead code:
 
 - `update_clock_ref_rate()` returns at `if (!clock || ...)`, so the
   `"Mismatched sample rate"` path can never fire.
-- `hw_rule_rate()` misses all three constraints — endpoint numbers differ
+- `hw_rule_rate()` misses all three constraints endpoint numbers differ
   (0x01 vs 0x82), `implicit_fb` is false (EP 0x81 is *explicit* feedback,
   `bmAttributes 0x11`), and `snd_usb_endpoint_get_clock_rate()` opens with
   `if (!clock) return 0;`. It falls through to `fp->rate_table` and advertises
@@ -207,7 +173,7 @@ join the same arbitration as UAC2/3. Four small changes:
 |---|---|
 | `usbaudio.h` | `QUIRK_TYPE_UAC1_SHARED_CLOCK = 30`, the flag macro, `UAC1_SHARED_CLOCK_ID 0xff`, docs |
 | `stream.c` | in the UAC1 parse branch, `clock = UAC1_SHARED_CLOCK_ID` when the flag is set |
-| `endpoint.c` | `if (fp->protocol != UAC_VERSION_1 \|\| fp->clock)` — let those formats get a `clock_ref` |
+| `endpoint.c` | `if (fp->protocol != UAC_VERSION_1 \|\| fp->clock)` let those formats get a `clock_ref` |
 | `quirks.c` | name-table entry (index must match the enum) + the `DEVICE_FLG` |
 
 Parsed UAC1 formats always leave `fp->clock == 0`, so this is **inert for
@@ -221,7 +187,7 @@ running, and `init_sample_rate()` skips the now-redundant `SET_CUR` via
 ## Verified results
 
 
-`/proc/asound/card2/stream0` is byte-identical to stock — `Rates: 48000, 96000`,
+`/proc/asound/card2/stream0` is byte-identical to stock `Rates: 48000, 96000`,
 `Bits: 24`, `Channel map: FL FR` / `MONO`.
 
 Arbitration, observed live:
@@ -246,11 +212,11 @@ hw_params rule instead of being sent to the hardware.
 
 End to end: raw ALSA capture, playback and PipeWire capture (1.9 MB) all work,
 with profile switching clean in the kernel log. Pro Audio *input* needs
-`userspace/51-wave3.conf` as well — see below; that is a device ordering
+`userspace/51-wave3.conf` as well see below; that is a device ordering
 quirk, not a driver issue.
 
 The one `Mismatched sample rate 48000 vs 96000 for EP 0x82` seen under stress
-is `update_clock_ref_rate()` **working** — clamping a racing request instead of
+is `update_clock_ref_rate()` **working** clamping a racing request instead of
 reprogramming live hardware. That guard was unreachable before this patch.
 
 ## Important: the device wedges, and only a power cycle recovers it
@@ -258,7 +224,7 @@ reprogramming live hardware. That guard was unreachable before this patch.
 
 If the Wave:3 has already been wedged (by a pre-patch `-110`, or by either
 dead end in `attic/`), **nothing will work until you unplug it**. Neither a
-reboot nor `USBDEVFS_RESET` helps — both leave VBUS on. Pull the cable for
+reboot nor `USBDEVFS_RESET` helps both leave VBUS on. Pull the cable for
 ~30 s.
 
 Wedged state is unambiguous on the wire: the device still enumerates and ACKs
@@ -281,12 +247,12 @@ so this is device firmware behaviour that no kernel quirk can fix:
 | Sequence | Result |
 |---|---|
 | capture alone | audio |
-| capture already running, playback starts | **audio** — survives indefinitely |
+| capture already running, playback starts | **audio** survives indefinitely |
 | playback already streaming, capture opened | **digital silence** |
 | playback stops, capture reopened | audio again |
 
 When it fails, 144000 frames/3 s still arrive on time and the kernel log is
-clean — the device sends full-size packets of zeros. The mic feature unit
+clean the device sends full-size packets of zeros. The mic feature unit
 reports `[on]` at `+40.00dB` throughout, re-asserting it changes nothing, and
 playback *content* is irrelevant (silence kills it exactly like a tone). This
 is distinct from the wedged state above, where packets are zero *length*.
@@ -307,76 +273,25 @@ systemctl --user restart wireplumber
 ```
 
 `node.always-process = true` is the load-bearing property.
-`session.suspend-timeout-seconds = 0` alone is **not** sufficient — it only
+`session.suspend-timeout-seconds = 0` alone is **not** sufficient it only
 prevents suspension *after* activation and never brings the node up. With
 always-process the ALSA capture PCM sits at `state: RUNNING` from startup.
 
 Two things that do **not** work, tested and discarded:
 
 - `QUIRK_FLAG_IFACE_SKIP_CLOSE` (kernel side). The interface does stay at
-  Altset 1, and capture is still silent — so the altsetting reset is not the
+  Altset 1, and capture is still silent so the altsetting reset is not the
   trigger. Stopping and restarting the isochronous URB stream is.
 - Adding rules for the **output** node (`api.alsa.period-size`,
   `api.alsa.headroom`) or lowering the capture node's `priority.driver`.
   Both perturb which node PipeWire opens first, and the microphone loses its
-  head start — `priority.driver = 1000` broke the mic even with no playback
+  head start `priority.driver = 1000` broke the mic even with no playback
   at all. Keep this file to the capture node only.
 
 Confirmed working by the user in the **Pro Audio** profile: microphone works
 and playback is smooth. Also verified here across repeated profile switches,
 with the Wave:3 as default sink, after a full PipeWire/WirePlumber restart,
 and after USB re-enumeration.
-
-### Pro Audio playback stutters — use the duplex profile instead
-
-With the config above the microphone works in **both** profiles. Pro Audio
-*playback*, however, stutters, and it cannot be fixed without re-breaking the
-mic. The two profiles are structurally different:
-
-| | sink period | sink buffer | queued frames | graph |
-|---|---|---|---|---|
-| Analog Stereo Out + Mono In | 512 | 32768 | **2545-4417** | sink and source are independent drivers |
-| Pro Audio | 2048 | 6144 | **32-928** | capture drives, sink is a follower |
-
-In Pro Audio the sink is a follower committing one 2048-frame period per graph
-cycle but primed with far less, so it runs the hardware buffer near-empty.
-`pw-top` reports `ERR=0` because the starvation is below PipeWire, in ALSA.
-The negotiated quantum also drifts (1024 vs 2048) with whatever clients are
-connected, which is why it seems to come and go.
-
-**The conflict is structural.** Fixing the starvation needs a property on the
-sink node (`api.alsa.headroom`, `api.alsa.period-size`, ...). Any property
-matching the sink makes it reach the hardware *before* the capture node, and
-the mic then comes up silent. Confirmed three times, including via
-`monitor.alsa.properties` applied monitor-wide, and with
-`session.suspend-timeout-seconds` / `node.pause-on-idle` on the sink — Pro
-Audio opens the sink at startup regardless. A global `default.clock.min-quantum
-= 2048` pins the quantum but does not prime the sink (min queued still 208).
-
-So: **use Analog Stereo Output + Mono Input.** Pro Audio buys nothing on this
-device — it exists for multichannel interfaces needing raw routing, and this is
-one mono input and one stereo output on a single clock domain.
-
-Verify which you are in:
-
-```sh
-pactl list cards | grep -A1 'Active Profile'
-```
-
-## Submitting upstream
-
-
-The patch carries `From:` and `Signed-off-by:` lines for
-Nakildias <nakildiaspro@gmail.com>. Before sending:
-
-```sh
-scripts/checkpatch.pl --strict quirk/0001-*.patch     # from a kernel tree
-```
-
-Send to `alsa-devel@alsa-project.org` and Takashi Iwai (`tiwai@suse.com`),
-cc `linux-sound@vger.kernel.org`. `QUIRK_FLAG_UAC1_SHARED_CLOCK` is generic —
-any UAC1 device with one clock behind independent per-endpoint rate controls
-can use it, which is worth saying in the cover note.
 
 ## Files
 
@@ -400,6 +315,6 @@ GPL-2.0. See `LICENSE`.
 
 The kernel files the patch modifies carry `SPDX-License-Identifier:
 GPL-2.0-or-later` upstream; the patch does not change those headers, so those
-files keep their own terms. Everything original in this repository — the
-installer, the scripts and the two config files — is GPL-2.0,
+files keep their own terms. Everything original in this repository the
+installer, the scripts and the two config files is GPL-2.0,
 Copyright (C) 2026 Nakildias <nakildiaspro@gmail.com>.
